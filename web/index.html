@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interactive colorization</title>
+<style>
+  :root { --bg: #232323; --panel: #2c2c2c; --line: #414141; --text: #ededed; --soft: #a9a9a9; --focus: #ffffff; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; height: 100dvh; display: grid; grid-template: 1fr / 1fr 280px; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, .file { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+  button:hover:not(:disabled), .file:hover { background: #383838; }
+  button:disabled { opacity: .4; cursor: default; }
+  :focus-visible, .file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+  main { display: grid; place-items: center; padding: 24px; min-width: 0; min-height: 0; position: relative; }
+  #stage { position: relative; line-height: 0; cursor: crosshair; touch-action: manipulation; --room: calc(100dvh - 48px);
+           width: min(100%, 1400px, calc(var(--room) * var(--ratio, 1))); }
+  #stage img { width: 100%; display: block; }
+  #stage.busy img { opacity: .75; }
+  #cursor { position: absolute; width: 22px; height: 22px; margin: -11px; border: 1px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000; pointer-events: none; display: none; }
+  #stage:focus-visible #cursor { display: block; }
+  .dot { position: absolute; width: 18px; height: 18px; margin: -9px; padding: 0; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+  .dot:hover:not(:disabled) { background: inherit; }
+  .dot[aria-pressed=true] { box-shadow: 0 0 0 1px #000, 0 0 0 4px rgba(255,255,255,.85); }
+  #welcome { max-width: 420px; }
+  h1 { font-size: 22px; line-height: 1.25; margin: 0 0 8px; font-weight: 600; text-wrap: balance; }
+  #welcome p { color: var(--soft); margin: 0 0 20px; }
+  .samples { display: flex; gap: 12px; margin-top: 24px; }
+  .samples button { padding: 0; overflow: hidden; line-height: 0; width: 50%; }
+  .samples img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; filter: grayscale(1); }
+  aside { background: var(--panel); border-left: 1px solid var(--line); padding: 20px; display: flex; flex-direction: column; gap: 22px; overflow-y: auto; }
+  h2 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+  .note { color: var(--soft); margin: 0; }
+  #pickNote:not(:empty) { margin-bottom: 10px; }
+  #swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  #swatches:not(:empty) { margin-bottom: 12px; }
+  #swatches button { height: 44px; padding: 0; border-color: transparent; }
+  #swatches button:hover:not(:disabled) { background: var(--color); border-color: #fff; }
+  #swatches button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px #fff; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input[type=color] { width: 44px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: transparent; cursor: pointer; }
+  input[type=range] { width: 100%; accent-color: #d8d8d8; margin: 0; }
+  .ends { display: flex; justify-content: space-between; color: var(--soft); }
+  .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #message { color: #ffb4a6; margin: 0; }
+  #message:empty { display: none; }
+  .end { margin-top: auto; }
+  [hidden] { display: none !important; }
+  body.drop main { outline: 2px dashed var(--soft); outline-offset: -12px; }
+  @media (max-width: 760px) {
+    body { grid-template: minmax(0, 1fr) auto / 1fr; height: auto; min-height: 100dvh; }
+    main { padding: 12px; }
+    #stage { --room: 58dvh; }
+    aside { border-left: 0; border-top: 1px solid var(--line); gap: 16px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section id="welcome">
+    <h1>Colour a black-and-white photo</h1>
+    <p>The model makes a first guess. Click anywhere to correct it: it suggests likely colours for that spot and repaints the rest to match. Everything stays on this computer.</p>
+    <label class="file">Open a photo<input type="file" accept="image/*" id="file1"></label>
+    <div class="samples">
+      <button data-sample="temple.jpg"><img src="/samples/temple.jpg" alt="Open the sample photo of a temple by a lake"></button>
+      <button data-sample="dahlia.jpg"><img src="/samples/dahlia.jpg" alt="Open the sample photo of a dahlia"></button>
+    </div>
+  </section>
+  <div id="stage" hidden tabindex="0" role="application" aria-label="Photo. Arrow keys move the marker, Enter adds a colour there.">
+    <img id="photo" alt="The photo, coloured by the model" draggable="false">
+    <span id="cursor"></span>
+    <div id="dots"></div>
+  </div>
+</main>
+<aside>
+  <p id="message" role="alert"></p>
+  <section id="pick">
+    <h2 id="pickTitle">Colours</h2>
+    <p class="note" id="pickNote">Open a photo to start.</p>
+    <div id="swatches"></div>
+    <div class="row" id="own" hidden>
+      <input type="color" id="color" aria-label="Choose another colour"><span class="note">another colour</span>
+      <button id="remove">Remove</button>
+    </div>
+  </section>
+  <section id="settings" hidden>
+    <h2><label for="vivid">Vividness</label></h2>
+    <input type="range" id="vivid" min="0" max="1" step="0.05" value="0.75">
+    <div class="ends"><span>cautious</span><span>bold</span></div>
+  </section>
+  <section class="row" id="actions" hidden>
+    <button id="undo">Undo</button>
+    <button id="clear">Clear all</button>
+    <button id="before" aria-pressed="false">Show grey</button>
+    <button id="save">Save image</button>
+  </section>
+  <div class="end"><label class="file" id="another" hidden>Open another photo<input type="file" accept="image/*" id="file2"></label></div>
+</aside>
+<script>
+const $ = id => document.getElementById(id);
+let photo = null, hints = [], past = [], selected = -1, gray = false, cursor = [0.5, 0.5], turn = 0, shown = null;
+
+const say = text => { $("message").textContent = text || ""; };
+
+async function post(path, body) {
+  let reply;
+  try {
+    reply = await fetch(path, { method: "POST", body: body instanceof Blob ? body : JSON.stringify(body) });
+  } catch { throw new Error("The server does not answer. Is app.py still running?"); }
+  if (!reply.ok) throw new Error((await reply.json()).error);
+  return reply;
+}
+
+async function open(blob) {
+  say("");
+  try {
+    photo = await (await post("/open", blob)).json();
+  } catch (error) { return say(error.message); }
+  hints = []; past = []; selected = -1; gray = false; cursor = [0.5, 0.5];
+  $("welcome").hidden = true;
+  $("stage").style.setProperty("--ratio", photo.width / photo.height);
+  for (const id of ["stage", "settings", "actions", "another"]) $(id).hidden = false;
+  draw();
+  await paint();
+}
+
+const chosen = () => hints.filter(hint => hint.color).map(({ x, y, color }) => ({ x, y, color }));
+
+async function paint() {
+  const mine = ++turn;
+  $("stage").classList.add("busy");
+  try {
+    const blob = await (await post("/paint", { id: photo.id, hints: chosen(), vividness: Number($("vivid").value), gray })).blob();
+    if (mine !== turn) return;                           // a newer request is on its way
+    if (shown) URL.revokeObjectURL(shown);
+    shown = URL.createObjectURL(blob);
+    $("photo").src = shown;
+    say("");
+  } catch (error) { if (mine === turn) say(error.message); }
+  if (mine === turn) $("stage").classList.remove("busy");
+}
+
+function remember() { past.push(JSON.stringify(hints.filter(hint => hint.color))); if (past.length > 100) past.shift(); }
+
+async function add(x, y) {
+  let colors;
+  try {
+    colors = (await (await post("/suggest", { id: photo.id, x, y, hints: chosen() })).json()).colors;
+  } catch (error) { return say(error.message); }
+  hints = hints.filter(hint => hint.color);              // drop a spot that never got a colour
+  hints.push({ x, y, color: null, colors });             // nothing changes until a colour is picked
+  selected = hints.length - 1;
+  draw();
+}
+
+function choose(color) {
+  if (selected < 0) return;
+  remember();
+  hints[selected].color = color;
+  draw(); paint();
+}
+
+function remove() {
+  if (selected < 0) return;
+  const painted = hints[selected].color;
+  if (painted) remember();
+  hints.splice(selected, 1);
+  selected = -1;
+  draw();
+  if (painted) paint();
+}
+
+function draw() {
+  $("dots").replaceChildren(...hints.map((hint, i) => {
+    const dot = document.createElement("button");
+    dot.className = "dot";
+    dot.style.cssText = `left:${100 * hint.x}%;top:${100 * hint.y}%;background:${hint.color || "transparent"}`;
+    dot.setAttribute("aria-label", `Spot ${i + 1}, ${hint.color || "no colour yet"}`);
+    dot.setAttribute("aria-pressed", i === selected);
+    dot.onclick = event => { event.stopPropagation(); selected = i; draw(); };
+    dot.onkeydown = event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); };
+    return dot;
+  }));
+  const hint = hints[selected];
+  $("pickTitle").textContent = hint ? "Likely colours here" : "Colours";
+  $("pickNote").textContent = hint ? "Pick one to repaint. Most likely first." : hints.length ? "Click the photo to add a colour, or a dot to change it." : "Click the photo where the colour looks wrong.";
+  $("swatches").replaceChildren(...(hint ? hint.colors : []).map((color, i) => {
+    const button = document.createElement("button");
+    button.style.cssText = `--color:${color};background:${color}`;
+    button.setAttribute("aria-label", `Suggestion ${i + 1}: ${color}`);
+    button.setAttribute("aria-pressed", color === hint.color);
+    button.onclick = () => choose(color);
+    return button;
+  }));
+  $("own").hidden = !hint;
+  if (hint) $("color").value = hint.color || hint.colors[0];
+  $("undo").disabled = !past.length;
+  $("clear").disabled = !hints.length;
+  $("before").textContent = gray ? "Show colour" : "Show grey";
+  $("before").setAttribute("aria-pressed", gray);
+  $("cursor").style.left = 100 * cursor[0] + "%";
+  $("cursor").style.top = 100 * cursor[1] + "%";
+}
+
+$("stage").onclick = event => {
+  const box = $("photo").getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
+  if (x >= 0 && x <= 1 && y >= 0 && y <= 1) { cursor = [x, y]; add(x, y); }
+};
+$("stage").onkeydown = event => {
+  const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+  if (move) {
+    cursor = cursor.map((v, k) => Math.min(1, Math.max(0, v + move[k] * (event.shiftKey ? 0.1 : 0.02))));
+    draw(); event.preventDefault();
+  } else if (event.key === "Enter") { add(...cursor); event.preventDefault(); }
+};
+addEventListener("keydown", event => {
+  if (!photo || event.target.matches("input")) return;
+  if (event.key === "Delete" || event.key === "Backspace") { remove(); event.preventDefault(); }
+  if (event.key.toLowerCase() === "z" && (event.metaKey || event.ctrlKey)) { $("undo").click(); event.preventDefault(); }
+});
+$("color").onchange = event => choose(event.target.value);
+$("remove").onclick = remove;
+$("vivid").onchange = paint;
+$("undo").onclick = () => { if (past.length) { hints = JSON.parse(past.pop()); selected = -1; draw(); paint(); } };
+$("clear").onclick = () => { remember(); hints = []; selected = -1; draw(); paint(); };
+$("before").onclick = () => { gray = !gray; draw(); paint(); };
+$("save").onclick = () => { const link = document.createElement("a"); link.href = shown; link.download = "coloured.png"; link.click(); };
+for (const id of ["file1", "file2"]) $(id).onchange = event => { if (event.target.files[0]) open(event.target.files[0]); event.target.value = ""; };
+for (const button of document.querySelectorAll("[data-sample]")) button.onclick = async () => open(await (await fetch("/samples/" + button.dataset.sample)).blob());
+addEventListener("dragover", event => { event.preventDefault(); document.body.classList.add("drop"); });
+addEventListener("dragleave", event => { if (!event.relatedTarget) document.body.classList.remove("drop"); });
+addEventListener("drop", event => { event.preventDefault(); document.body.classList.remove("drop"); if (event.dataTransfer.files[0]) open(event.dataTransfer.files[0]); });
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.DS_Store
+weights/*
+!weights/ours.pt
+*_color.png
+out/
+data/
