@@ -90,7 +90,7 @@ photo -> lightness -> small copy -> network -> a probability for each of 261 col
 | `colorize/metrics.py` | Scores, with checks against the mistake below. |
 | `app.py`, `web/` | The demo. It only answers to your own computer, and photos are kept in memory. |
 
-To train everything again, unpack [Tiny ImageNet](http://cs231n.stanford.edu/tiny-imagenet-200.zip), then run `train.py` for each model, `train_classifier.py` and `evaluate.py`. On an Apple M3 Pro that took about 6 hours.
+To train everything again, unpack [Tiny ImageNet](http://cs231n.stanford.edu/tiny-imagenet-200.zip), then run `train.py` for each model, `train_classifier.py` and `evaluate.py`. On a laptop that took about 6 hours.
 
 ## Three bugs worth knowing about
 
