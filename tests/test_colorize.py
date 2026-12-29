@@ -330,7 +330,8 @@ class Server(unittest.TestCase):
         key = json.loads(self.ask("/open", self.photo)[1])["id"]
         for path, body in (("/open", b"not an image"), ("/paint", b"{"), ("/paint", [1]), ("/paint", {"id": "x"}), ("/paint", {"id": key, "vividness": 7}),
                            ("/paint", {"id": key, "hints": [{"x": 2, "y": 0, "color": "#ffffff"}]}), ("/paint", {"id": key, "hints": [{"x": 0, "y": 0, "color": "red"}]}),
-                           ("/paint", {"id": key, "hints": "all"}), ("/suggest", {"id": key}), ("/suggest", {"id": key, "x": float("nan"), "y": 0})):
+                           ("/paint", {"id": key, "hints": "all"}), ("/suggest", {"id": key}), ("/suggest", {"id": key, "x": float("nan"), "y": 0}),
+                           ("/paint", b"[" * 60000)):
             status, reply = self.ask(path, body)
             self.assertEqual(status, 400, (path, body))
             self.assertIn("error", json.loads(reply))
@@ -347,6 +348,16 @@ class Server(unittest.TestCase):
         status, reply = self.ask("/open", bytes(app.LARGEST_UPLOAD + 1))
         self.assertEqual(status, 413)
         self.assertIn("30 MB", json.loads(reply)["error"])
+
+    def test_images_with_too_many_pixels(self):
+        # Pillow alone refuses only above twice MAX_IMAGE_PIXELS; between one and two times it just warns.
+        for side in (40, 50):                                     # 1.6 and 2.5 times a limit of 1,000 pixels
+            png = io.BytesIO()
+            Image.new("RGB", (side, side)).save(png, "PNG")
+            with unittest.mock.patch.object(Image, "MAX_IMAGE_PIXELS", 1000):
+                status, reply = self.ask("/open", png.getvalue())
+            self.assertEqual(status, 400, side)
+            self.assertIn("too many pixels", json.loads(reply)["error"])
 
     def test_only_a_few_photos_are_kept(self):
         first = json.loads(self.ask("/open", self.photo)[1])["id"]

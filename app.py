@@ -49,9 +49,13 @@ class Studio:
     def open(self, data: bytes) -> dict:
         try:
             with Image.open(io.BytesIO(data)) as image:
+                if image.width * image.height > Image.MAX_IMAGE_PIXELS:     # Pillow itself only refuses at twice the limit
+                    raise Image.DecompressionBombError("too many pixels")
                 image = ImageOps.exif_transpose(image).convert("RGB")
                 image.thumbnail((LARGEST_SIDE, LARGEST_SIDE), Image.LANCZOS)
                 pixels = np.array(image)
+        except Image.DecompressionBombError:
+            raise BadRequest("that image has too many pixels")
         except Exception:
             raise BadRequest("that file is not an image this can read")
         if min(pixels.shape[:2]) < 8:
@@ -187,7 +191,7 @@ def handler(studio: Studio, port: int):
                     return self.send_json({"error": "not found"}, 404)
                 try:
                     request = json.loads(body)
-                except ValueError:
+                except (ValueError, RecursionError):                    # RecursionError: nested too deeply to read
                     raise BadRequest("expected JSON")
                 if not isinstance(request, dict):
                     raise BadRequest("expected a JSON object")
