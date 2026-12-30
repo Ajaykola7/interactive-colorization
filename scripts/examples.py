@@ -71,7 +71,7 @@ def main():
                 ax.scatter([x * width for x, _, _, _ in dots], [y * height for _, y, _, _ in dots], s=14, facecolors="none", edgecolors="white", linewidths=1.2)
                 ax.set_xlim(0, width)
                 ax.set_ylim(height, 0)
-    figure.savefig(os.path.join(HERE, "docs", "examples.png"))
+    figure.savefig(os.path.join(HERE, "docs", "examples.png"), metadata={"Software": None})
 
 
 if __name__ == "__main__":
